@@ -1,0 +1,40 @@
+#!/usr/bin/env modbuild
+
+pbuild::compile() {
+    # we compile a shim to call fence to call opencode
+
+    gcc -static -O2 -s \
+        -DFENCEBIN=\"/opt/psi/Tools/fence/latest/bin/fence\" \
+        -DOPENCODEBIN=\"${PREFIX}/bin/.opencode\" \
+        -o "${SRC_DIR}/opencode-wrapper" "${BUILDBLOCK_DIR}/files/shim-fence-opencode.c"
+}
+
+pbuild::install() {
+    # set custom permissions to prevent regular users from loading opencode
+    # with the shim.
+    install -Dm0750 "${SRC_DIR}/opencode" "${PREFIX}/bin/.opencode"
+    install -Dm2755 "${SRC_DIR}/opencode-wrapper" "${PREFIX}/bin/opencode"
+
+    chgrp unx-merlin_adm "${PREFIX}/bin/.opencode" || echo "[WARNING]: unable to set group ownership!"
+    chgrp unx-merlin_adm "${PREFIX}/bin/opencode" || echo "[WARNING]: unable to set group ownership!"
+
+    # create config dir
+    install -d "${PREFIX}/etc/opencode"
+
+    # install plugins
+    if [ -d "${SRC_DIR}/plugins" ] && [ -n $(ls -A -- "${SRC_DIR}/plugins") ]; then
+        cp -r "${SRC_DIR}/plugins" "${PREFIX}/etc/opencode/"
+
+        # install opencode config
+        local plugin_list="$(ls -1 -d ${PREFIX}etc/opencode/plugins/*/)"
+        jq --arg p "$plugin_list" '.plugins = ($p | split("\n"))' "${BUILDBLOCK_DIR}/opencode.json" > "${PREFIX}/etc/opencode/opencode.json"
+    else
+        install -Dm644 "${BUILDBLOCK_DIR}/opencode.json" "${PREFIX}/etc/opencode/opencode.json"
+    fi
+
+    # generate completions
+    "${PREFIX}/bin/.opencode" --completions bash \
+    | install -vDm644 /dev/stdin "${PREFIX}/share/bash-completion/completions/opencode"
+    "${PREFIX}/bin/.opencode" --completions zsh \
+    | install -vDm644 /dev/stdin "${PREFIX}/share/zsh/site-functions/_opencode"
+}
